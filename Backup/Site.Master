@@ -1,0 +1,26 @@
+<%@ Master Language="C#" AutoEventWireup="true" CodeBehind="Site.Master.cs" Inherits="CommentManager.SiteMaster" %>
+<!DOCTYPE html>
+<html lang="en">
+<head runat="server">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title><%: Page.Title %> - CommentManager</title>
+    <link href="/Content/Site.css" rel="stylesheet" />
+    <script src="/Scripts/app.js" defer></script>
+</head>
+<body>
+    <form runat="server">
+        <header class="topbar">
+            <a class="brand" href="/Dashboard.aspx">CommentManager</a>
+            <nav class="nav">
+                <a href="/Dashboard.aspx">Dashboard</a>
+                <a href="/Reports.aspx">Reports</a>
+                <a href="/Login.aspx">Login</a>
+            </nav>
+        </header>
+        <main class="shell">
+            <asp:ContentPlaceHolder ID="MainContent" runat="server" />
+        </main>
+    </form>
+</body>
+</html>

@@ -1,0 +1,71 @@
+Now create or update an ASP.NET Web Forms project for this solution.
+
+Target:
+- .NET Framework 4.8
+- C#
+- Web Forms
+- SQL Server
+- ADO.NET repository pattern
+
+If a WebForms project already exists, use the existing structure.
+If no WebForms project exists and the CLI template is not available, do not fake it. Instead, create a clear Visual Studio setup instruction in README.md and wait.
+
+Required files:
+- Web.config with a placeholder SQL Server connection string
+- App_Code/DatabaseHelper.cs
+- App_Code/UserRepository.cs
+- App_Code/ReportRepository.cs
+- App_Code/CommentRepository.cs
+- Login.aspx
+- Dashboard.aspx
+- Reports.aspx
+- ReportDetails.aspx
+
+Important:
+- Do not use real passwords.
+- Use parameterized SQL only.
+- Do not concatenate user input into SQL.
+- Use Session["UserId"] and Session["RoleName"] for demo login.
+- JavaScript can improve UI, but all permissions must be checked in C# code-behind.
+
+Please implement Dashboard.aspx.
+
+Dashboard should show different cards based on the logged-in user role.
+
+For Employee:
+- Number of unread reviewer comments.
+- Number of reviewer comments waiting for employee reply.
+- Link to Reports.aspx filtered by pending reply.
+
+For Reviewer:
+- Number of unread employee replies.
+- Number of reviewer comments still waiting for reply.
+- Number of comments overdue by more than 5 days.
+- Link to Reports.aspx filtered by overdue comments.
+
+Use NotificationRepository.cs.
+Use stored procedures from Database/003_StoredProcedures.sql.
+If stored procedures are missing, create them.
+
+Please implement ReportDetails.aspx.
+
+Requirements:
+- Load report by ReportId from query string.
+- Validate ReportId.
+- Show report title, report number, status, submitted by, submitted date.
+- Show reviewer comments.
+- Under each reviewer comment, show employee replies.
+- If logged-in user is Reviewer:
+  - show Add Reviewer Comment panel.
+  - show Close Report button if report is not closed.
+  - show unread employee replies and mark them as read when viewed.
+  - show Send Reminder button if the comment is pending for more than 5 days.
+- If logged-in user is Employee:
+  - show Reply button for pending reviewer comments.
+  - mark reviewer comments as read when viewed.
+- If report is Closed:
+  - disable add comment and reply actions.
+  - show a Closed badge.
+
+Use server-side validation in C#.
+Use JavaScript only for confirm dialogs, character counter, and AJAX-style UI improvement if simple.

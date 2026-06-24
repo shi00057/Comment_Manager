@@ -1,0 +1,46 @@
+I want to build a demo project called CommentManager.
+
+Technology:
+
+* ASP.NET Web Forms
+* C#
+* JavaScript
+* SQL Server
+* ADO.NET
+* Repository classes
+* Stored procedures where appropriate
+
+Business requirement:
+This is a report review comment management system.
+
+There are three roles:
+
+1. Employee / Submitter
+2. Reviewer
+3. Admin, optional for later
+
+Workflow:
+
+* Employees submit reports.
+* Reviewers review reports and create reviewer comments.
+* Employees can read reviewer comments and reply to them.
+* Reviewers can read employee replies.
+* Reviewers can close a report review.
+* Once a report is closed, no new comments or replies should be allowed.
+* Reviewer comments and employee replies should be stored in two separate tables.
+* The system must track unread reviewer comments for employees.
+* The system must track unread employee replies for reviewers.
+* The system must track whether a reviewer comment has been replied to.
+* If an employee does not reply to a reviewer comment within 5 days, the reviewer should see a reminder option.
+* When the reviewer sends a reminder, the system should update reminder fields and insert a reminder log.
+
+Please first create:
+
+1. README.md with the project overview and workflow.
+2. Database/001_CreateTables.sql.
+3. Database/002_SeedData.sql with sample users, reports, reviewer assignments, comments, and replies.
+4. Database/003_StoredProcedures.sql for dashboard counts and basic CRUD operations.
+
+Do not create the WebForms pages yet.
+Do not delete any existing files.
+Before editing files, inspect the current folder and explain your plan.
