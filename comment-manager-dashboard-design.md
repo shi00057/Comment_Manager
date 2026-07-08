@@ -1,287 +1,625 @@
-# Comment Manager Dashboard Design Proposal
-
-## Technology Stack
-
-- **Application:** ASP.NET Web Forms
-- **Framework:** .NET Framework 4.8
-- **Database:** SQL Server
-- **Data access:** Stored procedure returning a `DataTable`
-- **Server-side table control:** ASP.NET `GridView`
-- **Client-side table behavior:** JavaScript with jQuery DataTables
-- **Expected data volume:** Approximately 500 records per user
-- **Primary use case:** Display and filter comments associated with audit reports
-
----
+# Comment Manager Dashboard Architecture
 
 ## 1. Purpose
 
-The Comment Manager Dashboard allows an authenticated user to view comments associated with audit reports.
+This document describes a practical and maintainable architecture for a **Comment Manager Dashboard** built with:
 
-The dashboard must support:
+- ASP.NET Web Forms
+- .NET Framework 4.8
+- SQL Server
+- Stored Procedures
+- GridView
+- JavaScript
+- jQuery DataTables
 
-- Viewing all comments that the current user is authorized to access
-- Filtering by report ID
-- Filtering by comment ID
-- Filtering by status
-- Filtering by date range
-- Sorting by columns
-- Client-side pagination
-- Selecting the number of rows displayed per page
-- Opening a comment or report through a generated URL
-- Refreshing the data when the user needs the latest database state
-
-The current estimate is approximately 500 rows per user. At this scale, loading the authorized result set once and performing filtering and pagination in the browser is a practical and mature solution.
+The document is intended to serve as a reusable design reference for implementation, code review, and future AI-assisted discussions.
 
 ---
 
-## 2. Recommended Architecture
+## 2. Business Scenario
 
-The recommended design is:
+The dashboard displays summary information about comments associated with audit reports.
 
-> Load the authorized dataset once when the user enters the dashboard, render all rows into the page, and use DataTables for client-side filtering, sorting, and pagination.
+A typical dashboard row represents one report or one report-comment thread and may contain:
 
-The execution flow is:
+- Report ID
+- Report number
+- Comment thread ID
+- Current comment status
+- Number of comments or replies
+- Last reply date and time
+- Name of the last person who replied
+- Assigned reviewer
+- Unread indicator
+- A link to open the full comment details page
 
-```text
-User opens CommentDashboard.aspx
-        |
-        v
-Server verifies the authenticated user
-        |
-        v
-Server executes a stored procedure
-        |
-        v
-Stored procedure returns only authorized comments
-        |
-        v
-ASP.NET binds the result to a GridView
-        |
-        v
-The browser initializes DataTables
-        |
-        v
-Filtering, sorting, and pagination occur in the browser
-```
+The dashboard does **not** load the full comment body.
 
-This design avoids repeated database calls while the user changes filters.
+The full comment history is loaded only after the user opens the details page.
+
+Expected dashboard result size:
+
+- Approximately 500 rows
+- Mostly lightweight text, identifiers, dates, and status values
 
 ---
 
-## 3. Why This Design Is Appropriate
+## 3. Recommended Design
 
-For approximately 500 rows, client-side processing provides several advantages:
+For this data size and page purpose, the recommended solution is:
 
-- Fast filtering after the initial page load
-- No full-page postback for each filter change
-- No repeated stored procedure execution
-- Immediate sorting and pagination
-- Simpler implementation than server-side AJAX pagination
-- Easy migration to server-side processing later if the dataset grows
+1. The user logs in.
+2. The user opens the Comment Manager Dashboard.
+3. The dashboard executes one SQL Server stored procedure.
+4. The stored procedure returns all dashboard summary rows the current user is authorized to view.
+5. The server binds the result to a GridView.
+6. The GridView renders a normal HTML table.
+7. JavaScript and DataTables provide:
+   - Client-side pagination
+   - Page-size selection
+   - Sorting
+   - Status filtering
+   - Report ID filtering
+   - Date-range filtering
+   - Keyword search
+   - Visible-result statistics
+8. The user clicks an `Open` link to view the full comment thread.
+9. The details page validates authorization again before loading the comment body.
 
-The browser receives the entire authorized dataset once. DataTables then manages which rows are displayed.
-
-This design should not be used as an authorization mechanism. Authorization must always be enforced before the data is returned to the browser.
-
----
-
-## 4. Important Design Decision: Load on Dashboard Entry
-
-The data should be loaded when the user enters the dashboard, not during the login process itself.
-
-Recommended sequence:
-
-```text
-User logs in
-    |
-    v
-User navigates to CommentDashboard.aspx
-    |
-    v
-The dashboard loads its own data
-```
-
-This keeps responsibilities separated:
-
-- The login process handles authentication.
-- The dashboard handles comment data.
-- Users who never open the dashboard do not cause an unnecessary database query.
-- Refreshing the dashboard naturally reloads current data.
-
-In Web Forms, the database query should normally run only on the first page load:
-
-```csharp
-protected void Page_Load(object sender, EventArgs e)
-{
-    if (!IsPostBack)
-    {
-        LoadCommentDashboard();
-    }
-}
-```
+This is a **server-loaded, client-filtered dashboard**.
 
 ---
 
-## 5. Server-Side Responsibilities
+## 4. Why This Design Is Appropriate
 
-The server remains responsible for:
+Loading approximately 500 lightweight rows into the browser is reasonable.
 
-- Authentication
-- Authorization
-- Executing the stored procedure
+The browser can efficiently handle:
+
+- 500 table rows
+- Pagination with 30, 50, or 100 rows per page
+- Sorting
+- Multiple filters
+- Search
+- Result counting
+
+Because the full comment body is not included, the initial HTML remains relatively small.
+
+This design avoids unnecessary server requests every time the user changes a filter.
+
+For example, the following actions should not require a database call:
+
+- Change status from `All` to `Open`
+- Search for a report number
+- Change the page size from 30 to 50
+- Sort by last reply date
+- Filter the current result set by reviewer
+
+SQL Server is still responsible for:
+
+- Authorization filtering
 - Returning only permitted records
-- Building trusted navigation URLs
-- Encoding user-entered comment text
-- Validating access again on the details page
-- Returning the latest data when the dashboard is refreshed
+- Producing the initial dashboard dataset
+- Efficiently calculating summary information
 
-JavaScript should be responsible only for presentation behavior.
+JavaScript is responsible only for interacting with data that the server has already approved and returned.
 
 ---
 
-## 6. Stored Procedure Design
+## 5. Important Architectural Boundary
 
-The stored procedure should return only records that the current user is authorized to view.
+Client-side filtering is a user-interface feature.
 
-Example:
+It is **not** a security feature.
+
+The server must never return unauthorized rows and depend on JavaScript to hide them.
+
+A user can inspect:
+
+- The HTML source
+- Browser developer tools
+- Network responses
+- JavaScript variables
+- Hidden table rows
+
+Therefore, authorization filtering must happen before data is returned from SQL Server.
+
+---
+
+## 6. High-Level Data Flow
+
+```text
+User Login
+    |
+    v
+Comment Dashboard Page
+    |
+    v
+Page_Load: !IsPostBack
+    |
+    v
+Execute Dashboard Stored Procedure
+    |
+    v
+Return Authorized Summary Rows
+    |
+    v
+Bind DataTable to GridView
+    |
+    v
+Render HTML Table
+    |
+    v
+Initialize DataTables
+    |
+    +--> Client-Side Pagination
+    +--> Client-Side Sorting
+    +--> Client-Side Filtering
+    +--> Client-Side Result Counts
+    |
+    v
+User Clicks Open
+    |
+    v
+Comment Details Page
+    |
+    v
+Validate Authorization Again
+    |
+    v
+Load Full Comment Thread
+```
+
+---
+
+## 7. Separation of Responsibilities
+
+### 7.1 Login Process
+
+The login process should only authenticate the user and establish the user session.
+
+It should not directly load the dashboard dataset.
+
+Recommended login responsibility:
+
+```text
+Validate credentials
+Create authentication/session state
+Redirect to the dashboard or home page
+```
+
+### 7.2 Dashboard Page
+
+The dashboard page should load the dashboard data when the page is opened.
+
+Recommended dashboard responsibility:
+
+```text
+Read the current authenticated user ID
+Execute the dashboard stored procedure
+Bind the result to the GridView
+Render the page
+Initialize client-side table features
+```
+
+This separation improves maintainability and avoids coupling authentication code to a specific page.
+
+---
+
+## 8. Recommended Project Structure
+
+A simple Web Forms structure could be:
+
+```text
+/CommentManager
+    CommentDashboard.aspx
+    CommentDashboard.aspx.cs
+    CommentDetails.aspx
+    CommentDetails.aspx.cs
+
+/DataAccess
+    CommentDashboardRepository.cs
+    CommentRepository.cs
+    SqlConnectionFactory.cs
+
+/Models
+    CommentDashboardRow.cs
+    CommentThread.cs
+    CommentReply.cs
+
+/Scripts
+    comment-dashboard.js
+    jquery.js
+    datatables.js
+
+/Content
+    datatables.css
+    comment-dashboard.css
+```
+
+For an existing legacy application, a `DataTable` can be used instead of strongly typed model classes.
+
+A repository layer is still recommended so the page code-behind does not contain large SQL access blocks.
+
+---
+
+## 9. Stored Procedure Responsibilities
+
+The dashboard stored procedure should:
+
+- Accept the current user ID or another trusted authorization identifier
+- Return only reports the current user can access
+- Return summary fields only
+- Calculate the latest reply information efficiently
+- Avoid returning full comment bodies
+- Return stable identifiers required by the details page
+- Use a predictable default sort order
+
+Example result columns:
+
+```text
+ReportId
+ReportNumber
+CommentThreadId
+StatusCode
+StatusDisplayName
+CommentCount
+LastReplyDate
+LastReplyByUserId
+LastReplyByDisplayName
+AssignedReviewerId
+AssignedReviewerDisplayName
+HasUnreadReply
+```
+
+---
+
+## 10. Example Stored Procedure Shape
+
+The exact table names will depend on the application.
 
 ```sql
-CREATE PROCEDURE dbo.sp_GetCommentDashboard
+CREATE PROCEDURE dbo.CommentDashboard_GetByUser
     @CurrentUserId INT
 AS
 BEGIN
     SET NOCOUNT ON;
 
     SELECT
-        c.CommentId,
-        c.ReportId,
-        c.CreatedDate,
-        c.CreatedBy,
-        c.Status,
-        c.CommentText
-    FROM dbo.Comments AS c
+        r.ReportId,
+        r.ReportNumber,
+        ct.CommentThreadId,
+        ct.StatusCode,
+        s.StatusDisplayName,
+        commentSummary.CommentCount,
+        lastReply.LastReplyDate,
+        lastReply.LastReplyByUserId,
+        lastReplyUser.DisplayName AS LastReplyByDisplayName,
+        ct.AssignedReviewerId,
+        reviewer.DisplayName AS AssignedReviewerDisplayName,
+        CASE
+            WHEN ct.LastReadDate IS NULL THEN 1
+            WHEN lastReply.LastReplyDate > ct.LastReadDate THEN 1
+            ELSE 0
+        END AS HasUnreadReply
+    FROM dbo.Reports AS r
+    INNER JOIN dbo.CommentThreads AS ct
+        ON ct.ReportId = r.ReportId
+    INNER JOIN dbo.CommentStatuses AS s
+        ON s.StatusCode = ct.StatusCode
+
+    OUTER APPLY
+    (
+        SELECT
+            COUNT_BIG(*) AS CommentCount
+        FROM dbo.CommentReplies AS cr
+        WHERE cr.CommentThreadId = ct.CommentThreadId
+          AND cr.IsDeleted = 0
+    ) AS commentSummary
+
+    OUTER APPLY
+    (
+        SELECT TOP (1)
+            cr.ReplyDate AS LastReplyDate,
+            cr.CreatedByUserId AS LastReplyByUserId
+        FROM dbo.CommentReplies AS cr
+        WHERE cr.CommentThreadId = ct.CommentThreadId
+          AND cr.IsDeleted = 0
+        ORDER BY
+            cr.ReplyDate DESC,
+            cr.CommentReplyId DESC
+    ) AS lastReply
+
+    LEFT JOIN dbo.Users AS lastReplyUser
+        ON lastReplyUser.UserId = lastReply.LastReplyByUserId
+
+    LEFT JOIN dbo.Users AS reviewer
+        ON reviewer.UserId = ct.AssignedReviewerId
+
     WHERE
-        c.IsDeleted = 0
+        r.IsDeleted = 0
+        AND ct.IsDeleted = 0
         AND EXISTS
         (
             SELECT 1
-            FROM dbo.ReportReviewers AS rr
-            WHERE rr.ReportId = c.ReportId
-              AND rr.UserId = @CurrentUserId
+            FROM dbo.ReportUserAccess AS accessRule
+            WHERE accessRule.ReportId = r.ReportId
+              AND accessRule.UserId = @CurrentUserId
+              AND accessRule.CanViewComments = 1
         )
+
     ORDER BY
-        c.CreatedDate DESC;
-END
+        lastReply.LastReplyDate DESC,
+        r.ReportId DESC;
+END;
+GO
 ```
 
-Using `EXISTS` is often safer than a direct join when the relationship table may contain multiple rows for the same report and user. It avoids accidentally returning duplicate comments.
+This is only a structural example.
 
-The current user ID must be obtained from a trusted server-side identity source, such as:
+The actual authorization logic may be based on:
 
-- Forms Authentication
-- Windows Authentication
-- Session data created after authentication
-- An application identity service
+- User ID
+- Team
+- Department
+- Role
+- Report assignment
+- Reviewer assignment
+- Application permission records
 
-The application must not trust a user ID sent from JavaScript or a query string.
+The important rule is that authorization must be enforced on the server.
 
 ---
 
-## 7. GridView Configuration
+## 11. Stored Procedure Performance Notes
 
-The GridView should render all returned rows because pagination will be handled by DataTables.
+Returning only 500 rows does not automatically guarantee that the query is efficient.
 
-Recommended configuration:
+The underlying tables may contain:
+
+- Thousands of reports
+- Hundreds of thousands of replies
+- Large audit history tables
+
+The stored procedure should be reviewed using the SQL Server execution plan.
+
+Potentially useful indexes may include:
+
+```text
+CommentReplies
+    CommentThreadId
+    ReplyDate DESC
+    CommentReplyId DESC
+
+ReportUserAccess
+    UserId
+    ReportId
+    CanViewComments
+
+CommentThreads
+    ReportId
+    StatusCode
+    AssignedReviewerId
+```
+
+The exact index order and included columns must be based on actual query plans and table statistics.
+
+Do not create indexes only from a generic example without validating them.
+
+---
+
+## 12. Dashboard Page Lifecycle
+
+The dashboard should query the database when the page is first opened.
+
+```csharp
+protected void Page_Load(object sender, EventArgs e)
+{
+    if (!IsPostBack)
+    {
+        BindCommentDashboard();
+    }
+}
+```
+
+Recommended binding method:
+
+```csharp
+private void BindCommentDashboard()
+{
+    int currentUserId = GetCurrentUserId();
+
+    DataTable dashboardData =
+        CommentDashboardRepository.GetByUser(currentUserId);
+
+    gvComments.DataSource = dashboardData;
+    gvComments.DataBind();
+
+    lblLastRefreshed.Text =
+        DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+}
+```
+
+The current user ID must come from trusted server-side state, such as:
+
+- Authenticated identity
+- Session
+- Claims
+- Forms Authentication context
+- Application security context
+
+Do not accept the current user ID directly from a query string or hidden field.
+
+---
+
+## 13. Repository Example
+
+```csharp
+using System;
+using System.Configuration;
+using System.Data;
+using System.Data.SqlClient;
+
+public static class CommentDashboardRepository
+{
+    public static DataTable GetByUser(int currentUserId)
+    {
+        string connectionString =
+            ConfigurationManager
+                .ConnectionStrings["ApplicationDatabase"]
+                .ConnectionString;
+
+        DataTable result = new DataTable();
+
+        using (SqlConnection connection =
+            new SqlConnection(connectionString))
+        using (SqlCommand command =
+            new SqlCommand(
+                "dbo.CommentDashboard_GetByUser",
+                connection))
+        using (SqlDataAdapter adapter =
+            new SqlDataAdapter(command))
+        {
+            command.CommandType =
+                CommandType.StoredProcedure;
+
+            command.Parameters.Add(
+                "@CurrentUserId",
+                SqlDbType.Int).Value = currentUserId;
+
+            connection.Open();
+            adapter.Fill(result);
+        }
+
+        return result;
+    }
+}
+```
+
+This keeps database access outside the page code-behind.
+
+---
+
+## 14. Recommended GridView Configuration
+
+The GridView should render all rows to the browser.
+
+Do not enable GridView server-side paging when JavaScript is responsible for paging.
 
 ```aspx
 <asp:GridView
     ID="gvComments"
     runat="server"
     AutoGenerateColumns="False"
-    AllowPaging="False"
-    EnableViewState="False"
     ClientIDMode="Static"
+    EnableViewState="false"
+    AllowPaging="false"
+    UseAccessibleHeader="true"
     CssClass="display comment-grid"
-    OnPreRender="gvComments_PreRender"
-    OnRowDataBound="gvComments_RowDataBound">
+    OnPreRender="gvComments_PreRender">
 
     <Columns>
+        <asp:BoundField
+            DataField="ReportNumber"
+            HeaderText="Report" />
 
         <asp:BoundField
-            DataField="ReportId"
-            HeaderText="Report ID" />
-
-        <asp:BoundField
-            DataField="CommentId"
-            HeaderText="Comment ID" />
-
-        <asp:BoundField
-            DataField="CreatedDate"
-            HeaderText="Created Date"
-            DataFormatString="{0:yyyy-MM-dd}" />
-
-        <asp:BoundField
-            DataField="CreatedBy"
-            HeaderText="Created By" />
-
-        <asp:BoundField
-            DataField="Status"
+            DataField="StatusDisplayName"
             HeaderText="Status" />
 
-        <asp:TemplateField HeaderText="Comment">
+        <asp:BoundField
+            DataField="CommentCount"
+            HeaderText="Comments" />
+
+        <asp:TemplateField HeaderText="Last Reply">
             <ItemTemplate>
-                <%#: GetCommentPreview(Eval("CommentText")) %>
+                <span
+                    data-order='<%# Eval(
+                        "LastReplyDate",
+                        "{0:yyyy-MM-dd HH:mm:ss}") %>'>
+                    <%#: Eval(
+                        "LastReplyDate",
+                        "{0:MMM d, yyyy h:mm tt}") %>
+                </span>
+            </ItemTemplate>
+        </asp:TemplateField>
+
+        <asp:BoundField
+            DataField="LastReplyByDisplayName"
+            HeaderText="Last Reply By" />
+
+        <asp:BoundField
+            DataField="AssignedReviewerDisplayName"
+            HeaderText="Assigned To" />
+
+        <asp:TemplateField HeaderText="Unread">
+            <ItemTemplate>
+                <%# Convert.ToBoolean(
+                    Eval("HasUnreadReply"))
+                    ? "Yes"
+                    : "No" %>
             </ItemTemplate>
         </asp:TemplateField>
 
         <asp:TemplateField HeaderText="Action">
             <ItemTemplate>
-                <a href='<%# GetCommentUrl(
+                <a href='<%# GetCommentDetailsUrl(
                     Eval("ReportId"),
-                    Eval("CommentId")) %>'>
+                    Eval("CommentThreadId")) %>'>
                     Open
                 </a>
             </ItemTemplate>
         </asp:TemplateField>
-
     </Columns>
 </asp:GridView>
 ```
 
-### Important settings
+---
 
-#### `AllowPaging="False"`
+## 15. Why ViewState Should Be Disabled
 
-Do not use GridView paging together with client-side DataTables paging.
+For this dashboard, the GridView is used mainly as an HTML table renderer.
 
-GridView server paging renders only the current page of rows into the HTML. JavaScript cannot filter records that were never rendered.
+The browser handles:
 
-#### `EnableViewState="False"`
+- Paging
+- Filtering
+- Sorting
+- Search
 
-For a read-only dashboard, ViewState is usually unnecessary.
+The server does not need to preserve all GridView row state between postbacks.
 
-Disabling it reduces the size of the page and avoids sending a serialized copy of GridView state back to the browser.
+Therefore:
 
-#### `ClientIDMode="Static"`
-
-This ensures the browser receives a predictable table ID:
-
-```html
-<table id="gvComments">
+```aspx
+EnableViewState="false"
 ```
 
-Without this setting, Web Forms may generate a longer client ID.
+is recommended.
+
+Benefits:
+
+- Smaller HTML response
+- Smaller hidden `__VIEWSTATE` field
+- Faster page transfer
+- Less serialization work
+
+Important limitation:
+
+If the page performs a server-side postback, the GridView must be rebound if its contents are needed after the postback.
+
+For this reason, dashboard filter controls should preferably be normal HTML controls and JavaScript controls rather than ASP.NET server buttons.
 
 ---
 
-## 8. Generate a Proper Table Header
+## 16. Render a Proper HTML Table Header
 
-DataTables works best when the GridView renders its header inside a `<thead>` element.
-
-Use:
+DataTables works best when the GridView produces a standard `<thead>`.
 
 ```csharp
-protected void gvComments_PreRender(object sender, EventArgs e)
+protected void gvComments_PreRender(
+    object sender,
+    EventArgs e)
 {
     if (gvComments.HeaderRow != null)
     {
@@ -291,18 +629,19 @@ protected void gvComments_PreRender(object sender, EventArgs e)
 }
 ```
 
-The browser will then receive a structure similar to:
+The browser should receive markup similar to:
 
 ```html
 <table id="gvComments">
     <thead>
         <tr>
-            <th>Report ID</th>
-            <th>Comment ID</th>
-            <th>Created Date</th>
-            <th>Created By</th>
+            <th>Report</th>
             <th>Status</th>
-            <th>Comment</th>
+            <th>Comments</th>
+            <th>Last Reply</th>
+            <th>Last Reply By</th>
+            <th>Assigned To</th>
+            <th>Unread</th>
             <th>Action</th>
         </tr>
     </thead>
@@ -314,192 +653,64 @@ The browser will then receive a structure similar to:
 
 ---
 
-## 9. Data Loading in Code-Behind
+## 17. DataTables Configuration
 
-Example:
-
-```csharp
-private void LoadCommentDashboard()
-{
-    int currentUserId = GetCurrentUserId();
-
-    DataTable comments =
-        CommentRepository.GetDashboardComments(currentUserId);
-
-    gvComments.DataSource = comments;
-    gvComments.DataBind();
-
-    lblTotalComments.Text =
-        comments.Rows.Count.ToString(
-            System.Globalization.CultureInfo.InvariantCulture);
-
-    lblLastRefreshed.Text =
-        DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-}
-```
-
-The repository should:
-
-- Use a parameterized `SqlCommand`
-- Set `CommandType.StoredProcedure`
-- Open the connection as late as possible
-- Close and dispose of the connection immediately after use
-- Avoid dynamic SQL unless it is truly necessary
-
-Example repository pattern:
-
-```csharp
-public static DataTable GetDashboardComments(int currentUserId)
-{
-    DataTable table = new DataTable();
-
-    using (SqlConnection connection =
-        new SqlConnection(
-            ConfigurationManager
-                .ConnectionStrings["ApplicationDb"]
-                .ConnectionString))
-    using (SqlCommand command =
-        new SqlCommand(
-            "dbo.sp_GetCommentDashboard",
-            connection))
-    {
-        command.CommandType =
-            CommandType.StoredProcedure;
-
-        command.Parameters.Add(
-            "@CurrentUserId",
-            SqlDbType.Int).Value = currentUserId;
-
-        using (SqlDataAdapter adapter =
-            new SqlDataAdapter(command))
-        {
-            adapter.Fill(table);
-        }
-    }
-
-    return table;
-}
-```
-
----
-
-## 10. Client-Side Pagination
-
-DataTables should handle pagination.
-
-Recommended default:
-
-- 30 rows per page
-- User choices: 10, 30, 50, and 100 rows
-- Do not initially include an unlimited `All` option unless the comment text is very short
-
-Example:
+Recommended initial configuration:
 
 ```javascript
-$(document).ready(function () {
+$(function () {
     const table = $('#gvComments').DataTable({
         pageLength: 30,
 
         lengthMenu: [
-            [10, 30, 50, 100],
-            [10, 30, 50, 100]
+            [30, 50, 100, -1],
+            [30, 50, 100, 'All']
         ],
 
-        order: [
-            [2, 'desc']
-        ],
-
-        autoWidth: false,
+        order: [[3, 'desc']],
 
         stateSave: true,
 
-        language: {
-            search: 'Search:',
-            lengthMenu: 'Show _MENU_ comments per page',
-            info: 'Showing _START_ to _END_ of _TOTAL_ comments',
-            infoFiltered: '(filtered from _MAX_ total comments)',
-            zeroRecords: 'No matching comments found',
-            paginate: {
-                previous: 'Previous',
-                next: 'Next'
-            }
-        }
+        autoWidth: false
+    });
+
+    initializeDashboardFilters(table);
+    updateResultCount(table);
+
+    table.on('draw', function () {
+        updateResultCount(table);
     });
 });
 ```
 
-### Why not use `All` by default?
+Recommended behaviors:
 
-Even though 500 rows is manageable, displaying every row at once can create:
-
-- A very long page
-- More browser layout work
-- Poor usability
-- Excessive rendering if comments contain long text
-
-A maximum of 100 rows per page is a reasonable first version.
+- Default page size: 30
+- Available sizes: 30, 50, 100, All
+- Default sorting: Last Reply descending
+- Save table state between visits
+- Recalculate result counts after filtering or paging
 
 ---
 
-## 11. Comment Preview Instead of Full Comment Text
+## 18. Filter Controls
 
-The dashboard should display a preview, not the complete comment body.
-
-Example:
-
-```csharp
-protected string GetCommentPreview(object commentText)
-{
-    string text = Convert.ToString(commentText);
-
-    if (string.IsNullOrWhiteSpace(text))
-    {
-        return string.Empty;
-    }
-
-    const int maximumLength = 150;
-
-    if (text.Length <= maximumLength)
-    {
-        return text;
-    }
-
-    return text.Substring(0, maximumLength) + "...";
-}
-```
-
-The full comment can be displayed on the details page.
-
-This improves:
-
-- Page load size
-- Browser rendering performance
-- Dashboard readability
-- Row height consistency
-
----
-
-## 12. Filter Controls
-
-Suggested controls:
+Example filter area:
 
 ```html
 <div class="dashboard-filters">
-
-    <label for="txtReportId">Report ID</label>
+    <label for="filterReport">
+        Report
+    </label>
     <input
         type="text"
-        id="txtReportId"
-        placeholder="Enter Report ID" />
+        id="filterReport"
+        autocomplete="off" />
 
-    <label for="txtCommentId">Comment ID</label>
-    <input
-        type="text"
-        id="txtCommentId"
-        placeholder="Enter Comment ID" />
-
-    <label for="ddlStatus">Status</label>
-    <select id="ddlStatus">
+    <label for="filterStatus">
+        Status
+    </label>
+    <select id="filterStatus">
         <option value="">All Statuses</option>
         <option value="Open">Open</option>
         <option value="In Progress">In Progress</option>
@@ -508,747 +719,680 @@ Suggested controls:
         <option value="Closed">Closed</option>
     </select>
 
-    <label for="txtFromDate">From</label>
-    <input type="date" id="txtFromDate" />
+    <label for="filterFromDate">
+        Last Reply From
+    </label>
+    <input
+        type="date"
+        id="filterFromDate" />
 
-    <label for="txtToDate">To</label>
-    <input type="date" id="txtToDate" />
+    <label for="filterToDate">
+        Last Reply To
+    </label>
+    <input
+        type="date"
+        id="filterToDate" />
 
-    <button type="button" id="btnClearFilters">
+    <button
+        type="button"
+        id="clearFilters">
         Clear Filters
     </button>
-
 </div>
+
+<div id="resultCount"></div>
 ```
 
 ---
 
-## 13. Column Indexes
-
-For the sample GridView, the column indexes are:
-
-| Index | Column |
-|---:|---|
-| 0 | Report ID |
-| 1 | Comment ID |
-| 2 | Created Date |
-| 3 | Created By |
-| 4 | Status |
-| 5 | Comment |
-| 6 | Action |
-
-These indexes are used by the DataTables API.
-
-A future refactor should consider assigning column names in a centralized JavaScript configuration so that changes to the table structure do not silently break filtering.
-
----
-
-## 14. Report ID, Comment ID, and Status Filters
-
-Example:
+## 19. Column Filtering
 
 ```javascript
-$(document).ready(function () {
-    const table = $('#gvComments').DataTable({
-        pageLength: 30,
-
-        lengthMenu: [
-            [10, 30, 50, 100],
-            [10, 30, 50, 100]
-        ],
-
-        order: [
-            [2, 'desc']
-        ],
-
-        stateSave: true
-    });
-
-    $('#txtReportId').on('input', function () {
+function initializeDashboardFilters(table) {
+    $('#filterReport').on('input', function () {
         table
             .column(0)
-            .search(this.value.trim(), false, false)
+            .search(this.value)
             .draw();
     });
 
-    $('#txtCommentId').on('input', function () {
+    $('#filterStatus').on('change', function () {
+        const value =
+            $.fn.dataTable.util.escapeRegex(this.value);
+
         table
             .column(1)
-            .search(this.value.trim(), false, false)
+            .search(
+                value ? '^' + value + '$' : '',
+                true,
+                false)
             .draw();
     });
 
-    $('#ddlStatus').on('change', function () {
-        const status = this.value;
-
-        if (!status) {
-            table
-                .column(4)
-                .search('')
-                .draw();
-
-            return;
-        }
-
-        const exactStatus =
-            '^' +
-            $.fn.dataTable.util.escapeRegex(status) +
-            '$';
-
-        table
-            .column(4)
-            .search(exactStatus, true, false)
-            .draw();
-    });
-});
-```
-
-The status filter uses an exact regular-expression match.
-
-This prevents selecting `Open` from accidentally matching another value such as `Reopened`.
-
----
-
-## 15. Date Range Filter
-
-Dates should be rendered in ISO format:
-
-```text
-yyyy-MM-dd
-```
-
-For example:
-
-```text
-2026-07-07
-```
-
-ISO date strings can be safely compared as strings when all values use the same format.
-
-Example DataTables custom filter:
-
-```javascript
-$.fn.dataTable.ext.search.push(
-    function (settings, rowData) {
-        if (settings.nTable.id !== 'gvComments') {
-            return true;
-        }
-
-        const fromDate =
-            document.getElementById('txtFromDate').value;
-
-        const toDate =
-            document.getElementById('txtToDate').value;
-
-        const rowDate = rowData[2];
-
-        if (!rowDate) {
-            return false;
-        }
-
-        if (fromDate && rowDate < fromDate) {
-            return false;
-        }
-
-        if (toDate && rowDate > toDate) {
-            return false;
-        }
-
-        return true;
-    }
-);
-```
-
-Redraw the table when either date changes:
-
-```javascript
-$('#txtFromDate, #txtToDate').on(
-    'change',
-    function () {
-        table.draw();
-    }
-);
-```
-
----
-
-## 16. Complete Client-Side Initialization Example
-
-```javascript
-$(document).ready(function () {
-    const table = $('#gvComments').DataTable({
-        pageLength: 30,
-
-        lengthMenu: [
-            [10, 30, 50, 100],
-            [10, 30, 50, 100]
-        ],
-
-        order: [
-            [2, 'desc']
-        ],
-
-        autoWidth: false,
-        stateSave: true,
-
-        language: {
-            search: 'Search:',
-            lengthMenu: 'Show _MENU_ comments per page',
-            info: 'Showing _START_ to _END_ of _TOTAL_ comments',
-            infoFiltered: '(filtered from _MAX_ total comments)',
-            zeroRecords: 'No matching comments found',
-            paginate: {
-                previous: 'Previous',
-                next: 'Next'
-            }
-        }
-    });
-
-    $.fn.dataTable.ext.search.push(
-        function (settings, rowData) {
-            if (settings.nTable.id !== 'gvComments') {
-                return true;
-            }
-
-            const fromDate =
-                document.getElementById('txtFromDate').value;
-
-            const toDate =
-                document.getElementById('txtToDate').value;
-
-            const rowDate = rowData[2];
-
-            if (!rowDate) {
-                return false;
-            }
-
-            if (fromDate && rowDate < fromDate) {
-                return false;
-            }
-
-            if (toDate && rowDate > toDate) {
-                return false;
-            }
-
-            return true;
-        }
-    );
-
-    $('#txtReportId').on('input', function () {
-        table
-            .column(0)
-            .search(this.value.trim(), false, false)
-            .draw();
-    });
-
-    $('#txtCommentId').on('input', function () {
-        table
-            .column(1)
-            .search(this.value.trim(), false, false)
-            .draw();
-    });
-
-    $('#ddlStatus').on('change', function () {
-        const status = this.value;
-
-        if (!status) {
-            table
-                .column(4)
-                .search('')
-                .draw();
-
-            return;
-        }
-
-        const exactStatus =
-            '^' +
-            $.fn.dataTable.util.escapeRegex(status) +
-            '$';
-
-        table
-            .column(4)
-            .search(exactStatus, true, false)
-            .draw();
-    });
-
-    $('#txtFromDate, #txtToDate').on(
-        'change',
-        function () {
-            table.draw();
-        }
-    );
-
-    $('#btnClearFilters').on('click', function () {
-        $('#txtReportId').val('');
-        $('#txtCommentId').val('');
-        $('#ddlStatus').val('');
-        $('#txtFromDate').val('');
-        $('#txtToDate').val('');
+    $('#clearFilters').on('click', function () {
+        $('#filterReport').val('');
+        $('#filterStatus').val('');
+        $('#filterFromDate').val('');
+        $('#filterToDate').val('');
 
         table.search('');
         table.columns().search('');
         table.draw();
     });
-});
+}
 ```
+
+The exact column indexes must match the final GridView column order.
+
+If the table structure changes, update the JavaScript accordingly.
 
 ---
 
-## 17. State Preservation
+## 20. Date-Range Filtering
 
-The setting:
+DataTables supports custom search functions.
 
 ```javascript
-stateSave: true
+$.fn.dataTable.ext.search.push(
+    function (settings, rowData, rowIndex) {
+        if (settings.nTable.id !== 'gvComments') {
+            return true;
+        }
+
+        const fromValue =
+            document.getElementById(
+                'filterFromDate').value;
+
+        const toValue =
+            document.getElementById(
+                'filterToDate').value;
+
+        const row =
+            settings.aoData[rowIndex].nTr;
+
+        const lastReplyElement =
+            row.querySelector(
+                'td:nth-child(4) [data-order]');
+
+        if (!lastReplyElement) {
+            return true;
+        }
+
+        const dateTimeValue =
+            lastReplyElement.getAttribute(
+                'data-order');
+
+        const rowDate =
+            dateTimeValue.substring(0, 10);
+
+        const matchesFrom =
+            !fromValue || rowDate >= fromValue;
+
+        const matchesTo =
+            !toValue || rowDate <= toValue;
+
+        return matchesFrom && matchesTo;
+    });
 ```
 
-allows DataTables to preserve information such as:
+Trigger redraw when the dates change:
 
-- Current page number
-- Selected page size
-- Sort order
-- Built-in search text
-- Column search state
+```javascript
+$('#filterFromDate, #filterToDate')
+    .on('change', function () {
+        $('#gvComments')
+            .DataTable()
+            .draw();
+    });
+```
 
-This is useful when a user opens a comment and later returns to the dashboard.
-
-Custom external filter controls may need additional logic if their visible values must also be restored.
-
-A simple first version can preserve DataTables state but reset custom fields after a full page reload.
+Using `yyyy-MM-dd` values avoids ambiguous regional date parsing.
 
 ---
 
-## 18. URL Generation
+## 21. Result Count
 
-The Action URL should be generated on the server.
+```javascript
+function updateResultCount(table) {
+    const filteredCount =
+        table
+            .rows({ search: 'applied' })
+            .count();
 
-Example:
+    const totalCount =
+        table
+            .rows()
+            .count();
 
-```csharp
-protected string GetCommentUrl(
-    object reportId,
-    object commentId)
-{
-    string reportValue =
-        Convert.ToString(
-            reportId,
-            System.Globalization.CultureInfo.InvariantCulture);
-
-    string commentValue =
-        Convert.ToString(
-            commentId,
-            System.Globalization.CultureInfo.InvariantCulture);
-
-    return ResolveUrl(
-        "~/CommentDetails.aspx" +
-        "?reportId=" +
-        HttpUtility.UrlEncode(reportValue) +
-        "&commentId=" +
-        HttpUtility.UrlEncode(commentValue));
+    $('#resultCount').text(
+        'Showing ' +
+        filteredCount +
+        ' of ' +
+        totalCount +
+        ' records');
 }
 ```
 
-The generated link may look like:
+This gives the user immediate feedback after applying filters.
+
+---
+
+## 22. Dashboard Summary Cards
+
+Because the entire approved result set is already in the browser, summary cards can be calculated client-side.
+
+Examples:
 
 ```text
-CommentDetails.aspx?reportId=1025&commentId=778
+Total
+Open
+Waiting
+Resolved
+Closed
+Unread
 ```
 
-Server-side URL generation improves consistency, but it does not by itself provide security.
+These values can represent either:
+
+- All loaded rows
+- The currently filtered rows
+
+The interface should clearly label which meaning is being used.
+
+For example:
+
+```text
+Filtered Results
+Open: 12
+Waiting: 4
+Resolved: 31
+```
 
 ---
 
-## 19. Authorization on the Details Page
+## 23. URL Generation
 
-The details page must validate access again.
+The stored procedure should return IDs, not a fully constructed application URL.
 
-A user can manually modify a query string, even if the original URL was generated by the server.
+Recommended database output:
 
-Example validation flow:
+```text
+ReportId
+CommentThreadId
+```
+
+Recommended server-side URL generation:
 
 ```csharp
-int currentUserId = GetCurrentUserId();
-int reportId = ParseRequiredInt(Request.QueryString["reportId"]);
-int commentId = ParseRequiredInt(Request.QueryString["commentId"]);
-
-bool canAccess =
-    CommentRepository.UserCanAccessComment(
-        currentUserId,
-        reportId,
-        commentId);
-
-if (!canAccess)
+protected string GetCommentDetailsUrl(
+    object reportId,
+    object commentThreadId)
 {
-    Response.StatusCode = 403;
-    Response.End();
-    return;
+    string reportValue =
+        Convert.ToString(reportId);
+
+    string threadValue =
+        Convert.ToString(commentThreadId);
+
+    return ResolveUrl(
+        "~/CommentManager/CommentDetails.aspx" +
+        "?reportId=" +
+        Server.UrlEncode(reportValue) +
+        "&threadId=" +
+        Server.UrlEncode(threadValue));
 }
 ```
 
-The repository should confirm that:
+Reasons:
 
-- The comment exists
-- The report exists
-- The comment belongs to the report
-- The current user is authorized to view the report
-- The record has not been deleted or hidden
+- The database remains independent from application routes
+- URL encoding is handled by the application
+- Page paths can change without modifying SQL
+- Routing rules remain in the web layer
 
 ---
 
-## 20. Cross-Site Scripting Protection
+## 24. Details Page Authorization
 
-Comment text is user-entered data and must be HTML encoded.
+The details page must never assume that a query string is trustworthy.
 
-This syntax performs encoding:
+A user can manually change:
+
+```text
+CommentDetails.aspx?reportId=1001&threadId=25
+```
+
+to another ID.
+
+The server must verify that:
+
+- The user is authenticated
+- The report exists
+- The thread exists
+- The thread belongs to the report
+- The current user can access the report
+- The current user can view the comment thread
+
+Example structure:
+
+```csharp
+protected void Page_Load(object sender, EventArgs e)
+{
+    if (!IsPostBack)
+    {
+        LoadCommentThread();
+    }
+}
+
+private void LoadCommentThread()
+{
+    int currentUserId =
+        GetCurrentUserId();
+
+    int reportId =
+        ParseRequiredInt(
+            Request.QueryString["reportId"]);
+
+    int threadId =
+        ParseRequiredInt(
+            Request.QueryString["threadId"]);
+
+    bool canAccess =
+        CommentRepository.UserCanAccessThread(
+            currentUserId,
+            reportId,
+            threadId);
+
+    if (!canAccess)
+    {
+        Response.StatusCode = 403;
+        Response.End();
+        return;
+    }
+
+    DataSet threadData =
+        CommentRepository.GetThreadDetails(
+            currentUserId,
+            reportId,
+            threadId);
+
+    BindThread(threadData);
+}
+```
+
+The repository or stored procedure should enforce the same authorization rule again.
+
+---
+
+## 25. Protect Against Cross-Site Scripting
+
+Comments are user-generated content.
+
+All comment text must be HTML encoded unless the application has a carefully designed and sanitized rich-text feature.
+
+In Web Forms, prefer encoded binding:
 
 ```aspx
 <%#: Eval("CommentText") %>
 ```
 
-The same applies to preview text:
+Avoid unencoded output such as:
 
 ```aspx
-<%#: GetCommentPreview(Eval("CommentText")) %>
+<%# Eval("CommentText") %>
 ```
 
-Do not use raw output for user-entered comment text unless the application has a trusted and carefully sanitized rich-text implementation.
+when the value may contain user input.
 
-This protects against stored cross-site scripting attacks.
-
----
-
-## 21. Do Not Use JavaScript for Security
-
-JavaScript filters only change what the user sees.
-
-They do not remove data from the downloaded page.
-
-If unauthorized records are returned and then hidden with JavaScript, a user can still inspect them through:
-
-- Browser developer tools
-- Page source
-- The Network panel
-- JavaScript console commands
-- Removing CSS or HTML attributes
-
-Therefore:
-
-> The stored procedure must return only authorized records.
-
-Client-side filtering is a usability feature, not an access-control feature.
+Stored cross-site scripting is especially dangerous because malicious content can be saved in the database and later executed in another user's browser.
 
 ---
 
-## 22. Refresh Strategy
+## 26. Refresh Strategy
 
-The initial page represents a snapshot of the data at the moment it was loaded.
+The dashboard data is a snapshot from the time the page was loaded.
 
-If another user changes a comment after the page has loaded, the current browser will not automatically know about the change.
+If another user updates a comment after the dashboard is opened, the current page will not automatically know.
 
-Recommended first-version solution:
+The recommended first version should include:
 
-- Add a `Refresh Data` link or button
-- Reload the dashboard
-- Display a `Last refreshed` timestamp
+- A `Refresh` button
+- A `Last refreshed` timestamp
 
-Simple link:
+Example:
 
 ```html
-<a href="CommentDashboard.aspx">
-    Refresh Data
-</a>
+<button
+    type="button"
+    id="refreshDashboard">
+    Refresh
+</button>
 ```
 
-This avoids unnecessary Web Forms postback behavior.
+```javascript
+document
+    .getElementById('refreshDashboard')
+    .addEventListener(
+        'click',
+        function () {
+            window.location.reload();
+        });
+```
 
-Display example:
+This is simple, predictable, and reliable.
+
+A later version may add:
+
+- Periodic version checks
+- A notification that newer data is available
+- Partial AJAX reload
+- SignalR or another real-time mechanism
+
+Automatic refresh should not unexpectedly interrupt a user's current filter, page, or reading position.
+
+---
+
+## 27. Do Not Store the DataTable in ViewState
+
+Avoid:
+
+```csharp
+ViewState["DashboardData"] = dashboardData;
+```
+
+Reasons:
+
+- ViewState is sent to the browser
+- The page becomes larger
+- Serialization and deserialization add overhead
+- The same data is already rendered into the HTML table
+
+---
+
+## 28. Avoid Storing the Full Dataset in Session
+
+Avoid keeping the entire dashboard result in Session unless there is a proven requirement.
+
+```csharp
+Session["DashboardData"] = dashboardData;
+```
+
+Potential problems:
+
+- Memory consumption grows per user
+- Data becomes stale
+- Multiple web servers require shared session handling
+- The browser already has the rendered data
+
+Recommended flow:
 
 ```text
-Last refreshed: 2026-07-07 22:30:00
+SQL Server
+    |
+    v
+Temporary DataTable
+    |
+    v
+GridView DataBind
+    |
+    v
+HTML Response
+    |
+    v
+Browser-Side Filtering
 ```
 
-An automatic refresh interval should not be introduced unless there is a clear business requirement. Frequent automatic refreshes would recreate the repeated database load that this architecture is intended to avoid.
+The temporary server-side `DataTable` can be released after rendering.
 
 ---
 
-## 23. Avoid Storing the DataTable in ViewState
+## 29. Avoid UpdatePanel for Dashboard Filtering
 
-Do not do this:
-
-```csharp
-ViewState["CommentData"] = comments;
-```
-
-ViewState is serialized into the page and sent to the browser.
-
-Storing a large `DataTable` in ViewState would greatly increase:
-
-- HTML response size
-- Postback request size
-- Serialization cost
-- Page load time
-
-The rendered HTML already contains the rows needed for client-side filtering.
-
----
-
-## 24. Avoid Storing the Full DataTable in Session
-
-Do not use Session as the default cache for the complete dashboard dataset:
-
-```csharp
-Session["CommentData"] = comments;
-```
-
-Potential problems include:
-
-- One copy per user
-- Increased server memory usage
-- Stale data
-- More complex behavior in a web farm
-- Session timeout issues
-- Synchronization problems
-
-For approximately 500 rows, a fresh database query each time the user opens or refreshes the dashboard is normally simpler and safer.
-
----
-
-## 25. Avoid Using UpdatePanel for Frequent Filtering
-
-An ASP.NET Web Forms `UpdatePanel` may appear to provide AJAX behavior, but it can still submit:
+An ASP.NET UpdatePanel can make a postback look asynchronous, but it may still send:
 
 - ViewState
 - Control state
-- Form fields
-- Page lifecycle processing
-- Partial HTML rendering
+- Form data
+- Partial HTML markup
+- Web Forms lifecycle overhead
 
-For the current 500-row requirement, client-side DataTables filtering is lighter and simpler.
+For a dashboard with 500 already-loaded rows, JavaScript filtering is simpler and more efficient.
 
-If server-side filtering becomes necessary later, use a JSON endpoint such as:
+If the application later requires server-side filtering, prefer a dedicated JSON endpoint such as:
 
-- ASP.NET Web API 2
-- An `.ashx` handler
-- A static WebMethod
-- A dedicated service endpoint
+- WebMethod
+- PageMethod
+- ASHX handler
+- ASP.NET Web API 2 endpoint
 
 ---
 
-## 26. Dashboard Summary Cards
+## 30. Empty Results
 
-The dashboard may show summary values such as:
+If the stored procedure returns no rows, the page should show a clear message.
+
+Example:
 
 ```text
-Total Comments
-Open
-In Progress
-Waiting
-Resolved
-Closed
+No comment records are available for your current access level.
 ```
 
-There are two possible meanings for these values:
+The page should not show an empty DataTables control with confusing pagination.
 
-### Dataset totals
+Possible GridView configuration:
 
-These values represent the complete 500-row result set.
+```aspx
+EmptyDataText="No comment records were found."
+```
 
-### Filtered totals
+The JavaScript initialization should first confirm that the table contains a valid header.
 
-These values represent only the rows matching the current client-side filters.
+---
 
-The UI should clearly indicate which meaning is used.
+## 31. Null Value Handling
 
-A mature design may display both:
+Dashboard summary data may contain null values.
+
+Examples:
+
+- A comment thread has no reply yet
+- No reviewer has been assigned
+- Last reply user has been deactivated
+- No last-read date exists
+
+The stored procedure or UI should convert nulls into meaningful display values.
+
+Examples:
 
 ```text
-Open: 12 shown / 38 total
+No replies
+Unassigned
+Unknown user
+Never opened
 ```
 
-Filtered counts can be recalculated after every DataTables draw event.
+Sorting values and display values may need to be different.
 
 ---
 
-## 27. Suggested User Interface
+## 32. Client-Side State Saving
 
-Recommended page layout:
+DataTables `stateSave: true` can preserve:
+
+- Current page
+- Page length
+- Sorting
+- Search terms
+
+This improves usability when the user opens a details page and returns.
+
+However, consider whether saved filters should persist after the user signs out or changes roles.
+
+If security context changes, stored browser state must not be treated as authorization.
+
+It only stores UI preferences.
+
+---
+
+## 33. Page Size Recommendation
+
+Recommended choices:
 
 ```text
-------------------------------------------------------------
-Comment Manager Dashboard
-Last refreshed: 2026-07-07 22:30:00     [Refresh Data]
-------------------------------------------------------------
-
-[Total] [Open] [In Progress] [Waiting] [Resolved] [Closed]
-
-Report ID:  [________]
-Comment ID: [________]
-Status:     [All Statuses v]
-From:       [yyyy-mm-dd]
-To:         [yyyy-mm-dd]
-             [Clear Filters]
-
-Show [30 v] comments per page                  Search: [____]
-
-------------------------------------------------------------
-Report | Comment | Date | Created By | Status | Preview | Open
-------------------------------------------------------------
-...
-------------------------------------------------------------
-
-Previous | 1 | 2 | 3 | ... | Next
+30
+50
+100
+All
 ```
 
----
+Default:
 
-## 28. Performance Expectations
-
-With approximately 500 rows, this design should perform well when:
-
-- The stored procedure is indexed appropriately
-- The returned columns are limited to what the dashboard needs
-- Full large comment bodies are not rendered
-- ViewState is disabled for the GridView
-- Images and large attachments are not embedded in the table
-- DataTables is initialized once
-- Duplicate JavaScript event handlers are avoided
-
-The number of rows alone is not the only factor. The size of each row matters.
-
-A table containing 500 short records is very different from a table containing 500 comments with several thousand characters each.
-
----
-
-## 29. Database Index Considerations
-
-Indexes should support the authorization and ordering logic.
-
-Possible index areas include:
-
-- `Comments.ReportId`
-- `Comments.CreatedDate`
-- `Comments.Status`
-- `Comments.IsDeleted`
-- `ReportReviewers.UserId`
-- `ReportReviewers.ReportId`
-
-The exact index design must be based on:
-
-- Existing primary keys
-- Existing clustered indexes
-- Actual table size
-- Query execution plans
-- Insert and update frequency
-- Other application queries
-
-Do not create overlapping indexes without checking existing indexes and execution plans.
-
----
-
-## 30. Data Freshness Expectations
-
-This design favors fast interaction over real-time synchronization.
-
-The expected behavior is:
-
-- Data is current when the page loads
-- Filters operate against that loaded snapshot
-- Data remains unchanged until the page is refreshed
-- The user can manually refresh to retrieve updates
-
-This is usually acceptable for a comment management dashboard unless the business requires real-time collaboration.
-
-If real-time updates are required later, possible options include:
-
-- Timed AJAX refresh
-- SignalR
-- Row-level refresh
-- Notification indicators
-
-These features are not necessary for the initial version.
-
----
-
-## 31. Scaling Threshold and Future Upgrade
-
-The current design is appropriate for approximately 500 records.
-
-A server-side solution should be reconsidered if:
-
-- Typical results grow into several thousand rows
-- Individual comments become very large
-- Initial page load becomes slow
-- Browser filtering becomes noticeably delayed
-- Memory use becomes excessive on lower-powered client devices
-- Users commonly request very broad historical ranges
-- The query begins returning tens of thousands of rows
-
-At that point, DataTables can be changed to server-side mode:
-
-```javascript
-$('#gvComments').DataTable({
-    processing: true,
-    serverSide: true,
-    ajax: '/api/comments/search'
-});
+```text
+30
 ```
 
-The endpoint would accept parameters such as:
+`All` is acceptable for approximately 500 lightweight records.
 
-```json
-{
-  "reportId": 1025,
-  "commentId": null,
-  "status": "Open",
-  "fromDate": "2026-06-01",
-  "toDate": "2026-07-07",
-  "pageNumber": 1,
-  "pageSize": 30,
-  "sortColumn": "CreatedDate",
-  "sortDirection": "DESC"
-}
-```
-
-SQL Server would then perform filtering, sorting, and pagination.
+If the result size grows substantially, remove `All` to prevent the browser from rendering a very large visible table.
 
 ---
 
-## 32. Recommended First-Version Decision
+## 34. Recommended First-Version Feature Set
 
-The recommended first version is:
+### Required
 
-| Concern | Decision |
+- Load authorized dashboard rows when the dashboard opens
+- GridView renders all summary records
+- Client-side pagination
+- Page-size dropdown
+- Sort by last reply date
+- Report search
+- Status filter
+- Date-range filter
+- Result count
+- Open-details link
+- Details-page authorization
+- Refresh button
+- Last-refreshed timestamp
+- HTML encoding
+- ViewState disabled for the GridView
+
+### Optional
+
+- Assigned reviewer filter
+- Last reply user filter
+- Unread-only filter
+- Summary cards
+- Export of the currently filtered result
+- Saved user filter preferences
+- Highlighting overdue records
+
+### Not Required for the First Version
+
+- Server-side pagination
+- AJAX paging
+- UpdatePanel filtering
+- Full comment body in the dashboard query
+- Session storage of the dashboard dataset
+- Automatic continuous refresh
+- Real-time messaging
+- URLs generated inside SQL Server
+
+---
+
+## 35. When to Upgrade to Server-Side Processing
+
+The client-side design should be reconsidered if one or more of the following occurs:
+
+- Results regularly exceed several thousand rows
+- Initial page load becomes noticeably slow
+- Generated HTML becomes too large
+- Browser memory or rendering becomes a problem
+- Users need to search the complete historical dataset
+- Dashboard rows begin including large text fields
+- Authorization rules become too expensive for a full initial query
+- The dashboard must update nearly in real time
+- The system requires very large exports
+
+At that point, DataTables can be changed to server-side mode.
+
+Example future architecture:
+
+```text
+Browser Filter Request
+    |
+    v
+JSON Endpoint
+    |
+    v
+Stored Procedure with:
+    @Search
+    @Status
+    @FromDate
+    @ToDate
+    @PageNumber
+    @PageSize
+    @SortColumn
+    @SortDirection
+    |
+    v
+Return Only One Page of Rows
+```
+
+The current client-side solution does not prevent that future upgrade.
+
+---
+
+## 36. Final Decision Summary
+
+| Area | Recommended Decision |
 |---|---|
-| Initial data retrieval | Execute one stored procedure when the dashboard opens |
-| Expected dataset | Approximately 500 authorized rows |
-| GridView server paging | Disabled |
-| Client-side paging | DataTables |
-| Default page size | 30 rows |
-| Page-size options | 10, 30, 50, 100 |
-| Client-side filtering | Report ID, Comment ID, status, date range, text |
-| Sorting | DataTables |
-| ViewState | Disabled for the GridView |
-| Full comment body | Not displayed in the dashboard |
-| Comment preview | Approximately 150 characters |
-| URL generation | Server-side |
-| Authorization | Stored procedure and details page |
-| Data refresh | Manual refresh link or button |
-| DataTable in Session | Not recommended |
-| DataTable in ViewState | Not allowed |
-| Future scaling | Migrate DataTables to server-side mode |
+| Initial query | Run once when the dashboard page opens |
+| Expected result | Approximately 500 lightweight summary rows |
+| Full comment body | Load only on the details page |
+| Pagination | Client-side |
+| Default page size | 30 |
+| Page-size options | 30, 50, 100, All |
+| Filtering | Client-side JavaScript/DataTables |
+| Sorting | Client-side |
+| Authorization | Server-side and SQL-side |
+| GridView paging | Disabled |
+| GridView ViewState | Disabled |
+| Data storage | Do not store the dashboard DataTable in Session or ViewState |
+| Refresh | Manual Refresh button for the first version |
+| URL creation | Application layer, not SQL Server |
+| Details-page security | Revalidate access on every request |
+| Future scalability | Upgrade to JSON and server-side paging only when needed |
 
 ---
 
-## 33. Final Recommendation
+## 37. Final Recommended Architecture
 
-For the current requirement, the mature and proportionate solution is:
+```text
+ASP.NET Web Forms 4.8
+        |
+        +-- Dashboard page loads once
+        |
+        +-- Repository executes stored procedure
+        |
+        +-- SQL Server returns approximately 500
+            authorized summary rows
+        |
+        +-- GridView renders a lightweight HTML table
+        |
+        +-- DataTables handles:
+                - 30-row default page size
+                - page-size dropdown
+                - sorting
+                - filtering
+                - search
+                - result counts
+        |
+        +-- Open link navigates to details page
+        |
+        +-- Details page revalidates authorization
+        |
+        +-- Full comment thread is queried only when needed
+```
 
-> Use ASP.NET Web Forms to load approximately 500 authorized comment records when the dashboard is opened. Bind those records to a read-only GridView, disable GridView paging and ViewState, and use DataTables for client-side filtering, sorting, page-size selection, and pagination. Display only a short comment preview, generate action URLs on the server, enforce authorization in SQL and again on the details page, and provide a manual refresh option for updated data.
-
-This solution provides:
-
-- Good user experience
-- Low implementation complexity
-- Minimal repeated server traffic
-- Clear security boundaries
-- A straightforward upgrade path if the data volume increases
+This solution is mature enough for the current application size, avoids unnecessary complexity, preserves security boundaries, and provides a clear path for future server-side scaling.
