@@ -1,0 +1,541 @@
+# Comment Manager Dashboard Design Proposal
+
+## 1. Background
+
+This project is built on ASP.NET Web Forms with .NET Framework. The page is intended to work as an internal Comment Manager Dashboard for management users.
+
+The dashboard data source is a SQL Server stored procedure. The stored procedure does not take parameters and returns all comment-related metadata needed for the dashboard. This design is acceptable because the page is only used by a small number of management users, and managers are expected to review all related comment records rather than user-specific subsets.
+
+The stored procedure returns metadata only, not the full comment body. Full comment content and real comment operations are handled on a separate report/comment detail page.
+
+The dashboard page should mainly support:
+
+* Viewing all comment-related records
+* Filtering by status, reviewer, date range, keyword, and special flags
+* Showing useful summary information
+* Helping managers identify priority items
+* Opening the corresponding report/comment page for detailed review and action
+
+## 2. Recommended Architecture
+
+The recommended first-version design is:
+
+```text
+SQL Server Stored Procedure
+        ↓
+ASP.NET Web Forms Code-Behind
+        ↓
+DataTable
+        ↓
+GridView
+        ↓
+HTML table with data-* attributes on each row
+        ↓
+JavaScript local filtering and summary panel
+        ↓
+Open link to report/comment detail page
+```
+
+The dashboard should load all metadata once when the page is first requested. After the page is loaded in the browser, filtering, counting, summary updates, and selected-row reading assistance should be handled locally by JavaScript.
+
+This avoids repeated server requests for every filter action.
+
+## 3. Why This Design Fits the Current Requirement
+
+The stored procedure is parameterless and returns all rows. Since the real user group is small and the returned dataset is expected to be only a few hundred metadata rows, loading all dashboard records once is reasonable.
+
+The dashboard does not need to perform direct comment updates. It only helps users find the right report/comment item. The actual operation happens after the user clicks the generated URL and opens the report/comment detail page.
+
+This means the dashboard can be treated as a local reading, filtering, and navigation tool.
+
+## 4. Layout Design
+
+The recommended layout is a two-column design:
+
+```text
+┌───────────────────────────────────────────────┬────────────────────────────┐
+│ Left Panel                                    │ Right Panel                │
+│                                               │                            │
+│ Main GridView Result Table                    │ Filter Panel               │
+│ - Report ID                                   │ - Status                   │
+│ - Status                                      │ - Reviewer                 │
+│ - Reviewer                                    │ - Date From / Date To      │
+│ - Last Reply Date                             │ - Keyword                  │
+│ - Last Reply By                               │ - No Reply only            │
+│ - Open Link                                   │ - Overdue only             │
+│                                               │ - Search / Reset / Refresh │
+│                                               │                            │
+│                                               │ Current View Summary       │
+│                                               │ Aging / Priority Summary   │
+│                                               │ Top Reviewers / Reports    │
+│                                               │ Selected Row Detail        │
+└───────────────────────────────────────────────┴────────────────────────────┘
+```
+
+The left side should focus on the main result table. The right side should contain filters and useful reading assistance.
+
+The filter controls should be placed at the top of the right panel. This keeps the left side clean and gives the table more horizontal space.
+
+## 5. Filter Behavior
+
+All filter conditions should be evaluated together.
+
+The filter should not work by permanently removing rows from the table. Instead, JavaScript should scan all original rows and add or remove a CSS class such as:
+
+```css
+.hidden-by-filter {
+    display: none;
+}
+```
+
+Each time the user applies a filter, JavaScript should:
+
+1. Read the current values of all filter controls
+2. Scan all original GridView rows
+3. Decide whether each row matches all active conditions
+4. Show matching rows
+5. Hide non-matching rows
+6. Update the right-side summary panel
+
+The filter should use an AND logic by default. For example, if the user selects:
+
+```text
+Status = Waiting Reply
+Reviewer = John
+Date From = 2026-07-01
+Date To = 2026-07-08
+Overdue Only = checked
+```
+
+Then each row must satisfy all of those conditions to remain visible.
+
+## 6. Filter Trigger Design
+
+A practical first-version design is:
+
+* `Search` button applies the current filter values
+* `Reset` button clears all filters and shows all rows
+* `Refresh` button reloads the page and gets fresh data from the server
+* Select lists and checkboxes may optionally trigger filtering automatically on change
+* Textbox keyword search should trigger on `Search` button or Enter key, not necessarily on every keystroke
+
+After clicking `Search`, filter values should remain visible. They should not be reset automatically. This helps users understand the current view.
+
+Only the `Reset` button should clear the filter controls.
+
+## 7. Why Use data-* Attributes on GridView Rows
+
+ASP.NET GridView generates client-side IDs that may depend on naming containers, row indexes, sorting, paging, or rebinding. JavaScript should not depend on generated IDs such as:
+
+```text
+GridView1_ctl02_lblStatus
+GridView1_ctl03_lblStatus
+```
+
+JavaScript should also avoid depending on column indexes such as:
+
+```javascript
+row.cells[3].innerText
+```
+
+This is fragile because the JavaScript can break if a new column is added or the column order changes.
+
+Instead, the server-side `RowDataBound` event should add stable business metadata to each `<tr>` using `data-*` attributes.
+
+Example generated row:
+
+```html
+<tr
+    data-report-id="1001"
+    data-comment-id="5001"
+    data-status="WaitingReply"
+    data-reviewer-id="25"
+    data-reviewer-name="John Smith"
+    data-last-reply-date="2026-07-08"
+    data-last-reply-by="Mary"
+    data-no-reply="false"
+    data-waiting-reply="true"
+    data-overdue="true"
+    data-search="1001 5001 waitingreply john smith mary 2026-07-08">
+```
+
+Then JavaScript can use stable fields:
+
+```javascript
+row.dataset.status
+row.dataset.reviewerId
+row.dataset.lastReplyDate
+row.dataset.overdue
+```
+
+This is more maintainable than relying on automatically generated IDs or column positions.
+
+## 8. What Should Be Stored in data-* Attributes
+
+Only short metadata needed for filtering, counting, and summary display should be stored in `data-*`.
+
+Recommended fields include:
+
+* Report ID
+* Comment ID
+* Status
+* Reviewer ID
+* Reviewer name
+* Last reply date
+* Last reply by
+* No-reply flag
+* Waiting-reply flag
+* Overdue flag
+* Search text made from short metadata fields
+
+Do not store:
+
+* Full comment body
+* Sensitive private information
+* Long report content
+* Large text fields
+* Data that the current user should not be allowed to see
+
+Anything placed in HTML or `data-*` attributes can be inspected in browser developer tools.
+
+## 9. Right-Side Reading Assistant
+
+The right-side panel should not simply repeat what the filter already shows. Its purpose is to help managers understand the current filtered result and identify priority items faster.
+
+The right-side assistant should primarily summarize the current visible rows, not the original full dataset.
+
+Recommended sections:
+
+### 9.1 Current View Summary
+
+Example:
+
+```text
+Showing: 28 of 520
+No Reply: 8
+Waiting Reply: 12
+Overdue: 5
+Closed: 3
+```
+
+This tells the user what is currently visible after filtering.
+
+### 9.2 Aging / Priority Summary
+
+Example:
+
+```text
+Over 7 days: 9
+Over 14 days: 3
+Oldest pending item: 18 days
+Updated today: 6
+```
+
+This is useful because managers often care about items that have been pending too long.
+
+### 9.3 Top Reviewers / Top Reports
+
+Example:
+
+```text
+Top Reviewers
+John Smith: 9
+Mary Lee: 6
+David Chen: 4
+
+Top Reports
+Report 1008: 5
+Report 1021: 4
+Report 1035: 3
+```
+
+This can help identify workload concentration or reports with many comment issues.
+
+### 9.4 Selected Row Detail
+
+When the user clicks a row in the GridView, the right-side panel should show a quick summary:
+
+```text
+Report ID: 1008
+Comment ID: 5001
+Status: Waiting Reply
+Reviewer: John Smith
+Last Reply: 2026-07-04
+Last Reply By: Mary
+Open Report
+```
+
+This allows the user to quickly understand the selected row before opening the full report page.
+
+## 10. Server-Side Implementation Concept
+
+The Web Forms page should bind the GridView during initial page load.
+
+Example concept:
+
+```csharp
+protected void Page_Load(object sender, EventArgs e)
+{
+    if (!IsPostBack)
+    {
+        BindCommentDashboard();
+    }
+}
+
+private void BindCommentDashboard()
+{
+    DataTable dt = GetCommentDashboardDataFromStoredProcedure();
+
+    gvComments.DataSource = dt;
+    gvComments.DataBind();
+}
+```
+
+The GridView should use `EnableViewState="false"` if server-side control state is not needed after rendering.
+
+Example:
+
+```aspx
+<asp:GridView
+    ID="gvComments"
+    runat="server"
+    AutoGenerateColumns="False"
+    EnableViewState="false"
+    CssClass="comment-grid"
+    OnRowDataBound="gvComments_RowDataBound">
+</asp:GridView>
+```
+
+## 11. RowDataBound Concept
+
+The `RowDataBound` event should attach metadata to each data row.
+
+Example concept:
+
+```csharp
+protected void gvComments_RowDataBound(object sender, GridViewRowEventArgs e)
+{
+    if (e.Row.RowType != DataControlRowType.DataRow)
+    {
+        return;
+    }
+
+    DataRowView row = (DataRowView)e.Row.DataItem;
+
+    string reportId = Convert.ToString(row["ReportId"]);
+    string commentId = Convert.ToString(row["CommentId"]);
+    string status = Convert.ToString(row["Status"]);
+    string reviewerId = Convert.ToString(row["ReviewerId"]);
+    string reviewerName = Convert.ToString(row["ReviewerName"]);
+    string lastReplyBy = Convert.ToString(row["LastReplyBy"]);
+
+    string lastReplyDateIso = "";
+
+    if (row["LastReplyDate"] != DBNull.Value)
+    {
+        DateTime lastReplyDate = Convert.ToDateTime(row["LastReplyDate"]);
+        lastReplyDateIso = lastReplyDate.ToString("yyyy-MM-dd");
+    }
+
+    bool isOverdue = row["IsOverdue"] != DBNull.Value && Convert.ToBoolean(row["IsOverdue"]);
+    bool isNoReply = status == "NoReply";
+    bool isWaitingReply = status == "WaitingReply";
+
+    e.Row.Attributes["data-report-id"] = reportId;
+    e.Row.Attributes["data-comment-id"] = commentId;
+    e.Row.Attributes["data-status"] = status;
+    e.Row.Attributes["data-reviewer-id"] = reviewerId;
+    e.Row.Attributes["data-reviewer-name"] = reviewerName;
+    e.Row.Attributes["data-last-reply-date"] = lastReplyDateIso;
+    e.Row.Attributes["data-last-reply-by"] = lastReplyBy;
+    e.Row.Attributes["data-no-reply"] = isNoReply ? "true" : "false";
+    e.Row.Attributes["data-waiting-reply"] = isWaitingReply ? "true" : "false";
+    e.Row.Attributes["data-overdue"] = isOverdue ? "true" : "false";
+
+    string searchText = string.Join(" ",
+        reportId,
+        commentId,
+        status,
+        reviewerName,
+        lastReplyBy,
+        lastReplyDateIso
+    );
+
+    e.Row.Attributes["data-search"] = searchText.ToLowerInvariant();
+}
+```
+
+## 12. Client-Side Filtering Concept
+
+JavaScript should always scan all original rows, not only currently visible rows.
+
+This avoids a common bug where the second filter is applied only on the previous filtered result.
+
+Example concept:
+
+```javascript
+function getAllRows() {
+    return Array.from(document.querySelectorAll("#gvComments tr[data-report-id]"));
+}
+
+function applyFilter() {
+    const statusValue = document.getElementById("filterStatus").value;
+    const reviewerValue = document.getElementById("filterReviewer").value;
+    const dateFrom = document.getElementById("filterDateFrom").value;
+    const dateTo = document.getElementById("filterDateTo").value;
+    const keyword = document.getElementById("filterKeyword").value.trim().toLowerCase();
+
+    const noReplyOnly = document.getElementById("filterNoReply").checked;
+    const overdueOnly = document.getElementById("filterOverdue").checked;
+
+    const rows = getAllRows();
+
+    rows.forEach(row => {
+        const rowStatus = row.dataset.status || "";
+        const rowReviewerId = row.dataset.reviewerId || "";
+        const rowDate = row.dataset.lastReplyDate || "";
+        const rowSearch = row.dataset.search || "";
+        const rowNoReply = row.dataset.noReply === "true";
+        const rowOverdue = row.dataset.overdue === "true";
+
+        let matched = true;
+
+        if (statusValue && rowStatus !== statusValue) {
+            matched = false;
+        }
+
+        if (reviewerValue && rowReviewerId !== reviewerValue) {
+            matched = false;
+        }
+
+        if (dateFrom && rowDate && rowDate < dateFrom) {
+            matched = false;
+        }
+
+        if (dateTo && rowDate && rowDate > dateTo) {
+            matched = false;
+        }
+
+        if (keyword && !rowSearch.includes(keyword)) {
+            matched = false;
+        }
+
+        if (noReplyOnly && !rowNoReply) {
+            matched = false;
+        }
+
+        if (overdueOnly && !rowOverdue) {
+            matched = false;
+        }
+
+        row.classList.toggle("hidden-by-filter", !matched);
+    });
+
+    updateSummaryPanel();
+}
+```
+
+## 13. Reset and Refresh Behavior
+
+The page should provide both Reset and Refresh actions.
+
+### Reset
+
+Reset clears all client-side filter controls and shows all rows again. It does not request new data from the server.
+
+Example:
+
+```text
+Reset = clear filters + show all currently loaded rows
+```
+
+### Refresh
+
+Refresh reloads the page and executes the stored procedure again.
+
+Example:
+
+```text
+Refresh = reload page + get latest data from database
+```
+
+This distinction is important because the dashboard data may become stale if users update comments on the separate report/comment page.
+
+## 14. GridView Paging Recommendation
+
+Do not use GridView server-side paging for the first version if the goal is client-side filtering across all results.
+
+Server-side GridView paging only renders the current page of rows to the browser. JavaScript cannot filter rows that were not rendered.
+
+For a few hundred metadata rows, it is acceptable to render all rows and let JavaScript handle filtering.
+
+If paging is later needed, implement client-side paging carefully and separate the reasons for hiding rows:
+
+```text
+hidden-by-filter
+hidden-by-page
+```
+
+This prevents filter logic and paging logic from interfering with each other.
+
+## 15. Security Notes
+
+Client-side filtering is not a security mechanism.
+
+If a user is not allowed to see a field, that field must not be returned from the server or rendered into HTML.
+
+The dashboard is only safe for metadata that the current management user is allowed to inspect.
+
+Do not rely on JavaScript to hide sensitive data.
+
+## 16. Performance Notes
+
+This approach is appropriate when:
+
+* The page is used by a small group of internal management users
+* The dataset is only a few hundred metadata rows
+* The page does not include full comment bodies
+* The dashboard does not require real-time synchronization
+* The server does not need to re-query the database for every filter action
+
+This approach may need to be redesigned if:
+
+* The dataset grows to thousands or tens of thousands of rows
+* Each row contains long text fields
+* The dashboard requires real-time updates
+* Multiple users frequently update data at the same time
+* Server-side paging, sorting, or filtering becomes necessary
+
+A future version could move toward:
+
+```text
+Stored Procedure with optional parameters
+        ↓
+Server-side filtering and paging
+        ↓
+JSON API
+        ↓
+JavaScript/DataTables.js rendering
+```
+
+## 17. Final Recommendation
+
+For the current version, the recommended solution is:
+
+```text
+Parameterless Stored Procedure
+        ↓
+ASP.NET Web Forms GridView
+        ↓
+RowDataBound adds data-* metadata to each row
+        ↓
+JavaScript handles local filter/search/count
+        ↓
+Right-side assistant summarizes the current visible result
+        ↓
+User opens the report/comment detail page for real operations
+```
+
+This is a practical and maintainable compromise for an existing ASP.NET Web Forms application. It avoids unnecessary server requests, preserves the existing stored procedure design, keeps the implementation compatible with Web Forms, and provides a smoother dashboard experience for management users.
+
+The page should be treated as a lightweight management dashboard and navigation tool, not as the place where comment content is fully loaded or modified.
