@@ -1102,3 +1102,41 @@ Oldest Pending Comment
 ```
 
 This design is a practical and maintainable compromise for an existing ASP.NET Web Forms application. It avoids unnecessary server requests, preserves the stored procedure-based data source, keeps the implementation compatible with Web Forms, and provides a smoother dashboard experience for management users.
+
+
+Layout 
+┌──────────────────────────────────────────────┐
+│ Header / Page Title / Summary Cards           │
+├───────────────────────────────┬──────────────┤
+│ Left Grid Area                │ Right Panel   │
+│ fixed height                  │ fixed height  │
+│ overflow-y: auto              │ sticky/fixed  │
+│                               │               │
+│ GridView rows scroll here     │ Filter        │
+│                               │ Summary       │
+│                               │ Selected Row  │
+└───────────────────────────────┴──────────────┘
+
+Top:
+- Page title
+- Active Reports
+- Active Comments
+- Overdue
+- No Reply
+- Waiting Reply
+
+Body:
+- Left fixed-height scrollable GridView
+- Right fixed-height sidebar
+
+Left:
+- GridView
+- sticky table header
+- row highlight on click
+
+Right:
+- Filter controls
+- Search / Reset / Refresh
+- Current visible summary
+- Top current view reports by active comment count
+- Selected row detail(option)
