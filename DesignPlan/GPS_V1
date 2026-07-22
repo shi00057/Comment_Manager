@@ -1,0 +1,463 @@
+# Missing ZOLL Tablet Recovery Page
+
+## UI and Functional Design Specification
+
+### 1. Purpose
+
+The purpose of this page is to help authorized staff investigate and recover a missing ZOLL ePCR tablet.
+
+It is not a real-time vehicle-tracking system. Instead, it reconstructs the tablet’s most recent activity using available evidence, such as:
+
+* GPS coordinates reported by the tablet
+* ZOLL ePCR activity
+* Report completion and upload times
+* The employee or crew using the tablet
+* The vehicle or unit associated with the report
+* Tablet heartbeat or server connection records, if available
+
+The page should answer three practical questions:
+
+1. When was the tablet last active?
+2. Who was last associated with it?
+3. Where should staff search first?
+
+---
+
+## 2. Important Constraints
+
+The design is based on the following limitations:
+
+* GPS information comes from the tablet itself.
+* The tablet sends GPS coordinates approximately every ten minutes, but only while it is in use.
+* Approximately one-third of the tablets do not currently produce GPS records.
+* The application does not have permission to access vehicle GPS or AVL data.
+* A vehicle number from an ePCR report only indicates an association with that report. It does not prove that the tablet is currently inside the vehicle.
+* The page will not contain an embedded map.
+* Patient information and report contents should not be copied into the recovery system.
+
+Because GPS is not always available, the page must remain useful without any GPS data.
+
+---
+
+## 3. Design Principles
+
+### One page for both GPS conditions
+
+The system should use the same device investigation page for every tablet.
+
+The content changes automatically depending on the available evidence:
+
+* If tablet GPS exists, the page combines GPS events with ePCR activity.
+* If GPS does not exist, the page focuses on usage time, employees, crew, vehicle association and server activity.
+* If GPS exists but is old, it is clearly identified as historical information.
+
+### Evidence must not be overstated
+
+The interface should use careful labels:
+
+| Use this label               | Avoid this label               |
+| ---------------------------- | ------------------------------ |
+| Last Known Tablet GPS        | Current Location               |
+| Last Associated User         | Responsible Employee           |
+| Last Associated Vehicle/Unit | Vehicle Location               |
+| No GPS Records Available     | GPS Hardware Failure           |
+| Report Upload Time           | Tablet Location at Upload Time |
+
+A lack of GPS records does not automatically mean that the GPS hardware is broken.
+
+---
+
+## 4. Recommended Page Layout
+
+### 4.1 Search and Device Header
+
+The top of the page contains:
+
+* Device ID search
+* Asset number or serial number
+* Search button
+* Device recovery case status
+* Refresh button
+* Open Recovery Case button
+
+After searching, the header displays:
+
+```text
+Device: ZOLL-T184
+Status: Missing
+Last Activity: July 21, 2026 at 14:18
+GPS Evidence: Available / Unavailable / Stale
+Recovery Case: REC-2026-0041
+```
+
+---
+
+### 4.2 Investigation Summary
+
+The first section should present the most important information without requiring the user to read the complete timeline.
+
+Recommended summary cards:
+
+1. Last Device Activity
+2. Last Known Tablet GPS
+3. Last Associated User
+4. Last Associated Vehicle/Unit
+5. Last ePCR Activity
+6. Evidence Confidence
+
+Example with GPS:
+
+```text
+Last Known Tablet GPS
+43.7612, -79.3624
+July 21 at 13:42
+Reported directly by tablet
+Evidence age: 52 minutes
+```
+
+Example without GPS:
+
+```text
+Tablet GPS
+No GPS records were received during the selected period.
+
+Other tablet activity is available from ZOLL ePCR.
+```
+
+The GPS card should be hidden or replaced by the message above. The page should never display a large empty GPS or map area.
+
+---
+
+## 5. Best Lead Panel
+
+The page should automatically produce a short, understandable conclusion called the “Best Lead.”
+
+### Example with GPS
+
+```text
+Best Lead
+
+The tablet last reported GPS coordinates at 13:42.
+At 14:05, Employee A completed an ePCR report associated with Unit 412.
+The report was uploaded at 14:18.
+
+Recommended first step:
+Contact Employee A and the Unit 412 crew, and check the unit and its
+most recent equipment return or charging area.
+
+Confidence: Medium–High
+```
+
+### Example without GPS
+
+```text
+Best Lead
+
+No tablet GPS records are available.
+
+The most recent confirmed activity occurred at 14:05, when Employee A
+completed an ePCR report using this device. The report was associated
+with Unit 412 and was uploaded to the server at 14:18.
+
+Recommended first step:
+Contact Employee A and the Unit 412 crew, then inspect the vehicle,
+charging area and equipment handoff location.
+
+Confidence: Medium
+```
+
+The application must not claim to know the vehicle’s geographic location because vehicle GPS is unavailable.
+
+---
+
+## 6. Activity Story
+
+Before the detailed event list, the page should generate a short chronological narrative.
+
+This makes the evidence easier to understand than a table of raw records.
+
+### GPS example
+
+> At 13:42, tablet ZOLL-T184 reported a GPS position. At 14:05, Employee A used the tablet to complete an ePCR report associated with Unit 412. At 14:18, the report was received by the server. No later activity has been recorded.
+
+### Non-GPS example
+
+> No GPS records are available for tablet ZOLL-T184. Its most recent confirmed use occurred at 14:05, when Employee A completed an ePCR report associated with Unit 412. The server received the report at 14:18. This is the tablet’s most recent known system connection.
+
+The story should be generated using rules rather than AI in the first version.
+
+---
+
+## 7. Evidence Timeline
+
+The main part of the page should display all relevant events in chronological order.
+
+Recommended event types:
+
+* Tablet GPS position
+* Tablet heartbeat
+* User login
+* ePCR report created
+* ePCR report updated
+* ePCR report completed
+* Report uploaded
+* Server connection
+* Device status change
+* Recovery investigation action
+
+Example:
+
+| Time  | Event                | Details                        | Source       |
+| ----- | -------------------- | ------------------------------ | ------------ |
+| 13:42 | Tablet GPS           | Coordinates reported by tablet | GPS service  |
+| 14:05 | ePCR completed       | Employee A, Unit 412           | ZOLL ePCR    |
+| 14:18 | Report uploaded      | Server received the report     | ZOLL server  |
+| 15:10 | Recovery case opened | Opened by Help Desk User B     | Recovery Hub |
+
+Each event should show:
+
+* When the event occurred
+* When the server received it, if different
+* Data source
+* Employee
+* Vehicle or unit association
+* Coordinates and accuracy, when available
+* Whether the information is direct evidence or an inferred lead
+
+### Event-time rule
+
+The system must distinguish between:
+
+* `OccurredAt`: when the activity actually happened
+* `ReceivedAt`: when the server received the record
+
+For example, a report completed at 14:05 and uploaded at 14:18 proves:
+
+* The tablet was used at 14:05.
+* The tablet connected to the server at 14:18.
+
+It does not prove that the tablet remained in the same place or vehicle at 14:18.
+
+---
+
+## 8. Associated People and Vehicle Panel
+
+A side panel should show the people and operational resources associated with the latest ePCR activity.
+
+### Last associated user
+
+* Employee name
+* Employee ID
+* Role
+* Activity performed
+* Activity time
+
+### Associated crew
+
+* Other crew members assigned to the report or unit
+* Their roles
+* Shift information, if available and authorized
+
+### Associated vehicle or unit
+
+* Vehicle/Unit ID
+* Association time
+* Source report
+* Crew associated with the unit
+
+The panel should include this notice:
+
+> Vehicle association comes from the ePCR record. Vehicle GPS information is not available, and the association does not confirm the tablet’s current location.
+
+---
+
+## 9. Recommended Actions
+
+The page should provide a checklist based on available evidence.
+
+### When recent tablet GPS exists
+
+1. Review the age and accuracy of the GPS record.
+2. Contact the last associated employee and crew.
+3. Check the associated vehicle or unit.
+4. Check the equipment return, charging and handoff areas.
+5. Attempt an MDM locate, sound or lock command if available.
+6. Record every search action in the recovery case.
+
+### When GPS does not exist
+
+1. Contact the last associated employee.
+2. Contact other crew members associated with the report.
+3. Check the last associated vehicle or unit.
+4. Review the previous and next users of the tablet.
+5. Check charging stations, equipment rooms and handoff locations.
+6. Attempt an MDM check-in or remote action if available.
+7. Follow the security escalation process if the device remains missing.
+
+---
+
+## 10. Recovery Case and Notes
+
+Staff should be able to open a recovery case for a missing tablet.
+
+Recommended case fields:
+
+```text
+RecoveryCaseId
+DeviceId
+OpenedAt
+OpenedBy
+Reason
+CaseStatus
+Priority
+LastActionAt
+RecoveredAt
+RecoveredLocation
+ClosedBy
+Resolution
+```
+
+Possible statuses:
+
+* Open
+* Investigating
+* Employee Contacted
+* Vehicle Check Requested
+* Security Escalated
+* Recovered
+* Closed – Not Recovered
+
+Every action should be logged:
+
+```text
+15:10 – Recovery case opened
+15:18 – Last associated employee contacted
+15:35 – Unit 412 checked; tablet not found
+15:50 – Charging area search requested
+16:20 – Tablet recovered from equipment room
+```
+
+---
+
+## 11. Evidence Confidence Rules
+
+The first version can use simple, explainable rules.
+
+| Evidence                                | Suggested confidence                            |
+| --------------------------------------- | ----------------------------------------------- |
+| Recent tablet GPS with good accuracy    | High                                            |
+| GPS followed closely by ePCR activity   | Medium–High                                     |
+| Recent ePCR activity with user and unit | Medium                                          |
+| Report upload time only                 | Low                                             |
+| GPS older than the approved threshold   | Historical                                      |
+| No GPS but several matching ePCR events | Medium usage evidence, no location confirmation |
+
+Confidence should describe the evidence, not the employee.
+
+---
+
+## 12. Data Sources for the MVP
+
+The first version only needs data already available to the organization:
+
+### Tablet GPS data
+
+```text
+DeviceId
+Latitude
+Longitude
+Accuracy
+OccurredAtUtc
+ReceivedAtUtc
+```
+
+### ZOLL ePCR metadata
+
+```text
+DeviceId or WorkstationId
+ReportId
+UserId
+CrewIds
+UnitOrVehicleId
+ReportCreatedAtUtc
+ReportCompletedAtUtc
+ReportUploadedAtUtc
+```
+
+### Optional tablet connectivity data
+
+```text
+DeviceId
+HeartbeatAtUtc
+BatteryLevel
+NetworkStatus
+ApplicationVersion
+GPSAttemptStatus
+GPSFailureReason
+```
+
+Vehicle GPS/AVL data is explicitly outside the scope of this design.
+
+---
+
+## 13. GPS Availability States
+
+The application should distinguish between several conditions:
+
+| State             | Meaning                                                        |
+| ----------------- | -------------------------------------------------------------- |
+| Available         | A recent tablet GPS record exists                              |
+| Stale             | GPS exists but is older than the defined threshold             |
+| No Recent Data    | The tablet previously reported GPS but not recently            |
+| Never Reported    | No GPS record exists for the tablet                            |
+| Diagnosed Failure | Technical support has confirmed a hardware or software problem |
+
+The page should not label a device as having a GPS failure solely because no coordinates were received.
+
+---
+
+## 14. MVP Scope
+
+The first release should include:
+
+* Search by Device ID
+* Device summary
+* Best Lead
+* Automatically generated Activity Story
+* GPS and ePCR evidence timeline
+* Last associated user and crew
+* Last associated vehicle/unit
+* GPS availability status
+* Recommended search actions
+* Recovery case notes
+* Audit history
+* Role-based access
+
+Possible later enhancements include:
+
+* MDM integration
+* Remote locate, sound, lock or wipe actions
+* Independent BLE asset tags
+* GPS health monitoring
+* Automatic GPS-suspect device list
+* Notifications when a device has ePCR activity but repeatedly produces no GPS records
+
+---
+
+## 15. Final Page Structure
+
+A practical desktop arrangement would be:
+
+| Main content area                    | Investigation sidebar   |
+| ------------------------------------ | ----------------------- |
+| Device header and summary            | Best Lead               |
+| Activity Story                       | Last associated people  |
+| Evidence Timeline                    | Associated vehicle/unit |
+| GPS evidence details, when available | Recommended Actions     |
+| Recovery case history                | Case status and notes   |
+
+On smaller screens, the sidebar sections should move below the Activity Story and Evidence Timeline.
+
+The central design principle is:
+
+> When GPS exists, combine tablet location evidence with the ePCR usage story. When GPS does not exist, remove the location emphasis and clearly explain when the tablet was used, who was associated with it, which unit was involved and what should be investigated next.
